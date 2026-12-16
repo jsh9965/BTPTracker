@@ -1,5 +1,22 @@
 # BTPTracker
-A web extension that tracks achievement progress in the game Block The Pig.
+A browser extension for speedrunning [Block The Pig](https://www.mathplayground.com/mobile_block_the_pig/). It times the run, tracks the eight achievements, and resets the game in one click.
+
+## Timing
+
+- The clock starts when round 1 begins. Menus and the tutorial are not timed.
+- The clock stops when you open the achievement menu with all eight achievements collected. This is the same moment a run without the extension ends, so times are comparable.
+- Each achievement shows the time you earned it. Those are splits, not the final time.
+- Refreshing the page mid-run does not stop or reset the clock. Closing the tab ends the run.
+
+## Tiles
+
+Rounds shows rounds cleared since the last game over. Pigs shows the total caught. Chase and Build show how many times the pig has moved this round.
+
+## Reset run
+
+Wipes the Block The Pig save and reloads the page, ready for a new run. There is no confirmation. Saves from other Math Playground games are not touched.
+
+If the save already has progress when the page opens, the clock will not start until you reset.
 
 ## To Install
 
@@ -7,9 +24,26 @@ Download and unzip this repository.
 
 ### On Chrome
 
-Type `chrome://extensions/` into the URL. On this page, turn on developer mode, click 'Load unpacked' and select the downloaded folder.
+Needs Chrome 111 or newer. Type `chrome://extensions/` into the URL. On this page, turn on developer mode, click 'Load unpacked' and select the downloaded folder.
+
+To update, replace the files, click the reload icon on the extension's card, then refresh the game.
 
 ### On Firefox
 
-Type `about:debugging#/runtime/this-firefox` into the URL. Click 'Load Temporary Add-on...' and select the downloaded folder. Note that this step will need to be repeated every time Firefox is restarted.
+Needs Firefox 128 or newer. Type `about:debugging#/runtime/this-firefox` into the URL. Click 'Load Temporary Add-on...' and select `manifest.json` in the downloaded folder. Note that this step will need to be repeated every time Firefox is restarted.
 
+## For developers
+
+There is no build step and there are no dependencies. The extension asks for no permissions and makes no network requests of its own. The icons are the game's own images.
+
+`content.js` runs in the page itself (`"world": "MAIN"`), because whether the achievement menu is open is only visible in the game's memory. It reads these values and never writes to them:
+
+| What | Where |
+|---|---|
+| Current screen | running layout: `MenuLayout`, `TutorialLayout`, `FieldLayout` |
+| Achievement menu open | `ShowAchievements` in `MenuEvents` |
+| Rounds cleared | `LevelId` in `FieldEvents`, back to 0 when the pig escapes |
+| Pig moves this round | `StepCount` in `FieldEvents` |
+| Achievements, pigs caught, top round | `btp_*` keys in `localStorage` |
+
+If the game is ever rebuilt and these cannot be found, the panel says "Can't read the game, timer is off" instead of showing a wrong time.

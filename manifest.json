@@ -1,17 +1,19 @@
 {
   "manifest_version": 3,
   "name": "Block The Pig Tracker",
-  "version": "1.0",
-  "description": "This program provides an overlay to track achievement progress in Block The Pig.",
-  "permissions": [
-    "activeTab"
-  ],
+  "version": "2.0",
+  "description": "Run timer, achievement tracker and quick reset for Block The Pig speedruns.",
+  "minimum_chrome_version": "111",
   "content_scripts": [
     {
-      "matches": ["https://www.mathplayground.com/mobile_block_the_pig/"],
+      "matches": [
+        "https://www.mathplayground.com/mobile_block_the_pig/",
+        "https://www.mathplayground.com/mobile_block_the_pig/?*"
+      ],
       "js": ["content.js"],
       "css": ["styles.css"],
-      "run_at": "document_idle"
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ]
 }
