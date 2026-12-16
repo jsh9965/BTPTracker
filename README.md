@@ -5,7 +5,7 @@ A browser extension for speedrunning [Block The Pig](https://www.mathplayground.
 
 - The clock starts when round 1 begins. Menus and the tutorial are not timed.
 - The clock stops when you open the achievement menu with all eight achievements collected. This is the same moment a run without the extension ends, so times are comparable.
-- Each achievement shows the time you earned it. Those are splits, not the final time.
+- Each achievement shows the time you earned it.
 - Refreshing the page mid-run does not stop or reset the clock. Closing the tab ends the run.
 
 ## Tiles
@@ -19,13 +19,13 @@ Press the Training button to turn it on or off. While it is on:
 - The yellow line is the pig's planned way out, and NEXT marks its next move.
 - The pig moves after your block lands, so point at a free cell to see what it would do if you blocked there. A green cell means that block traps it.
 
-The starting blocks are random, but the pig is not: the same board always gives the same move.
+The boards are randomized, but the pig is deterministic.
 
 **Runs are never timed in training mode.** If you turn it on during a run, the button asks you to click again, and then that run is over. To start a timed run afterwards, turn it off and press Reset run. A new tab starts with it off.
 
 ## Reset run
 
-Wipes the Block The Pig save and reloads the page, ready for a new run. There is no confirmation. Saves from other Math Playground games are not touched.
+Wipes the Block The Pig save and reloads the page, ready for a new run. There is no confirmation.
 
 If the save already has progress when the page opens, the clock will not start until you reset.
 
@@ -45,7 +45,7 @@ Needs Firefox 128 or newer. Type `about:debugging#/runtime/this-firefox` into th
 
 ## For developers
 
-There is no build step and there are no dependencies. The extension asks for no permissions and makes no network requests of its own. The icons are the game's own images.
+There is no build step, and there are no dependencies. The extension asks for no permissions and makes no network requests of its own. The icons are the game's own images.
 
 `content.js` runs in the page itself (`"world": "MAIN"`), because whether the achievement menu is open is only visible in the game's memory. It reads these values and never writes to them:
 
@@ -59,6 +59,6 @@ There is no build step and there are no dependencies. The extension asks for no 
 | Where the pig and blocks are | the object labelled `BOARD` (training only) |
 | Achievements, pigs caught, top round | `btp_*` keys in `localStorage` |
 
-`planEscape` repeats the game's own logic: after each block the pig finds the shortest route to every edge cell, heads for the closest, and takes one step. Ties go to the first edge cell checked (top row, bottom row, left side, right side), and between equal routes to that cell, to the one that changes direction. The order of those lists matters.
+`planEscape` repeats the game's own logic: after each block the pig finds the shortest route to every edge cell, heads for the closest, and takes one step. Ties go to the first edge cell checked (top row, bottom row, left side, right side), and between equal routes to that cell, to the one that changes direction.
 
 If the game is ever rebuilt and these cannot be found, the panel says "Can't read the game, timer is off" instead of showing a wrong time.
