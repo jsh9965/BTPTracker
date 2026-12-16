@@ -79,19 +79,39 @@
     color: #a4ff8f;
 }
 
-#btp-tracker .btp-reset {
+#btp-tracker button {
     display: block;
     width: calc(100% - 16px);
     margin: 8px;
     padding: 8px;
-    background: #ffa11a;
-    border: 2px solid #6b3a00;
     border-radius: 8px;
-    color: #3a1d00;
     font: inherit;
     font-size: 14px;
     cursor: pointer;
-    pointer-events: auto;      /* ...except on the button */
+    pointer-events: auto;      /* ...except on the buttons */
+}
+
+#btp-tracker .btp-train {
+    padding: 5px;
+    background: transparent;
+    border: 2px solid #9dbbe4;
+    color: #ffffff;
+}
+
+#btp-tracker .btp-train:hover {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+#btp-tracker .btp-train[aria-pressed="true"] {
+    background: #ffe14d;
+    border-color: #ffe14d;
+    color: #2b2400;
+}
+
+#btp-tracker .btp-reset {
+    background: #ffa11a;
+    border: 2px solid #6b3a00;
+    color: #3a1d00;
 }
 
 #btp-tracker .btp-reset:hover {
@@ -113,6 +133,70 @@
 #btp-tracker[data-phase="ready"] .btp-time,
 #btp-tracker[data-phase="stale"] .btp-time {
     opacity: 0.6;
+}
+
+#btp-tracker[data-phase="training"] .btp-time {
+    color: #ffe14d;
+}
+
+/* Training mode drawing, laid exactly over the game's board. */
+#btp-training {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: 999998;
+    width: min(100vw, 66.667vh);
+    aspect-ratio: 2 / 3;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+#btp-training polyline {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+#btp-training .btp-path-edge {
+    stroke: #2b2400;
+    stroke-width: 7;
+}
+
+#btp-training .btp-path {
+    stroke: #ffe14d;
+    stroke-width: 4;
+}
+
+#btp-training .btp-step {
+    fill: #ffe14d;
+    stroke: #2b2400;
+    stroke-width: 1.5;
+}
+
+#btp-training .btp-next {
+    fill: #ffe14d;
+    stroke: #2b2400;
+    stroke-width: 2;
+}
+
+#btp-training .btp-next-label {
+    fill: #2b2400;
+    font: 700 13px 'Trebuchet MS', Verdana, sans-serif;
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+
+#btp-training .btp-try {
+    fill: rgba(255, 255, 255, 0.25);
+    stroke: #ffffff;
+    stroke-width: 2;
+    stroke-dasharray: 5 4;
+}
+
+#btp-training .btp-traps {
+    fill: rgba(164, 255, 143, 0.65);
+    stroke: #0d4a00;
+    stroke-dasharray: none;
 }
 
 /* Narrow windows: two columns and a smaller clock. */

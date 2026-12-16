@@ -3,6 +3,9 @@
 // Timing rule: the clock starts when round 1 begins and stops when the
 // achievement menu is opened with all eight achievements collected.
 //
+// Training mode draws the pig's planned escape on the board. A run is never
+// timed while it is on, and turning it on ends any run in progress.
+//
 // This runs in the page's own world ("world": "MAIN" in manifest.json) because
 // the menu being open is only visible in the game's memory, never in
 // localStorage. It only ever reads the game. The single thing it changes is the
@@ -14,6 +17,7 @@
     const SAVE_PREFIX = 'btp_';              // every key the game writes starts with this
     const RUN_KEY = 'btptracker_run';        // the current run, so a refresh does not lose it
     const RESET_KEY = 'btptracker_reset';    // set by Reset, acted on at the next page load
+    const TRAINING_KEY = 'btptracker_training';    // per tab, so a new tab starts with it off
 
     // Same order as the in-game menu. `progress` returns [current, target].
     // Chase and Build both count pig moves in the current round. The menu says
@@ -67,13 +71,15 @@
     // The game is a Construct 2 export. Its property names are minified, but
     // layout, event sheet and variable names are not, so look things up by those.
     const LAYOUTS = ['LoaderLayout', 'MenuLayout', 'TutorialLayout', 'FieldLayout', 'OrientLayout'];
+    const POPUPS = ['WinLayer', 'LoseLayer', 'QuitLayer', 'TutorialQuestion'];
     let game = null;
+
+    const isObject = v => v !== null && typeof v === 'object';
 
     function connectToGame() {
         const runtime = window.cr_getC2Runtime?.();
         if (!runtime) return null;
 
-        const isObject = v => v !== null && typeof v === 'object';
         const sheets = Object.values(runtime).find(v => isObject(v) && v.FieldEvents && v.MenuEvents);
         const layoutKey = Object.keys(runtime).find(k => isObject(runtime[k]) && LAYOUTS.includes(runtime[k].name));
         if (!sheets || !layoutKey) return null;
@@ -86,12 +92,130 @@
         const menuOpen = findVariable(sheets.MenuEvents, 'ShowAchievements');
         if (!level || !moves || !menuOpen) return null;
 
+        // Only training mode uses this one, so the timer works without it.
+        const blocksLeft = findVariable(sheets.FieldEvents, 'UserStoneCount');
+
         return {
             layout: () => runtime[layoutKey]?.name,
             roundsCleared: () => level.data,        // resets to 0 when the pig escapes
             pigMoves: () => moves.data,             // resets to 0 each round
             achievementMenuOpen: () => menuOpen.data === 1,
+
+            blocksUntilPigMoves: () => Math.max(blocksLeft?.data ?? 1, 1),
+            popupOpen: () => Object.values(runtime[layoutKey]).filter(Array.isArray).flat()
+                .some(v => isObject(v) && POPUPS.includes(v.name) && v.visible),
+            board: () => readBoard(runtime),
         };
+    }
+
+    // Cells are numbered left to right, top to bottom: cell = y * COLS + x.
+    const COLS = 5;
+    const ROWS = 11;
+
+    // The game's board object labels itself 'BOARD' and holds a 5 x 11 array.
+    // Each cell has its tile at level 0, and the pig or a block at level 1.
+    let boardPath = null;
+
+    function findBoard(runtime) {
+        const isCells = v => Array.isArray(v) && v.length === COLS
+            && v.every(column => Array.isArray(column) && column.length === ROWS);
+        for (const type of Object.values(runtime.types ?? {})) {
+            for (const [listKey, list] of Object.entries(type)) {
+                if (!Array.isArray(list) || !isObject(list[0])) continue;
+                if (!Object.values(list[0]).includes('BOARD')) continue;
+                const cellsKey = Object.keys(list[0]).find(k => isCells(list[0][k]));
+                if (cellsKey) return { type, listKey, cellsKey };
+            }
+        }
+        return null;
+    }
+
+    function readBoard(runtime) {
+        boardPath ??= findBoard(runtime);
+        const cells = boardPath?.type[boardPath.listKey][0]?.[boardPath.cellsKey];
+        if (!cells) return null;
+
+        // The pig is created before any block, so it has the lowest id.
+        const blocks = new Set();
+        let pig = null;
+        let lowestId = Infinity;
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                const id = cells[x]?.[y]?.[1];
+                if (id === undefined || id === null) continue;
+                blocks.add(y * COLS + x);
+                if (id < lowestId) {
+                    lowestId = id;
+                    pig = y * COLS + x;
+                }
+            }
+        }
+        blocks.delete(pig);
+        return pig === null ? null : { pig, blocks };
+    }
+
+    // ------------------------------------------------- how the pig chooses
+
+    // This repeats the game's own logic, which has no randomness in it:
+    //   1. Measure the shortest route to every edge cell, in the order of EXITS.
+    //   2. Aim for the closest one. If several tie, the first one checked wins.
+    //   3. Take one step along that route, then start over after your next block.
+    // Every order below decides ties, so do not rearrange them.
+
+    const EXITS = [
+        ...Array.from({ length: COLS }, (_, x) => x),                               // top row
+        ...Array.from({ length: COLS }, (_, x) => (ROWS - 1) * COLS + x),           // bottom row
+        ...Array.from({ length: ROWS }, (_, y) => y * COLS),                        // left side
+        ...Array.from({ length: ROWS }, (_, y) => y * COLS + COLS - 1),             // right side
+    ];
+
+    // Right, down-right, down-left, left, up-left, up-right.
+    // Odd rows sit half a cell further right than even rows.
+    const EVEN_ROW = [[1, 0], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1]];
+    const ODD_ROW = [[1, 0], [1, 1], [0, 1], [-1, 0], [0, -1], [1, -1]];
+
+    // Returns the cells the pig plans to walk through, or null if it is trapped.
+    function planEscape(pig, blocks) {
+        const distance = new Map([[pig, 0]]);
+        const cameFrom = new Map();              // cell -> every equally short way in
+        const queue = [pig];
+        for (const cell of queue) {              // grows as cells are reached
+            const x = cell % COLS;
+            const y = Math.floor(cell / COLS);
+            (y % 2 ? ODD_ROW : EVEN_ROW).forEach(([dx, dy], direction) => {
+                if (x + dx < 0 || x + dx >= COLS || y + dy < 0 || y + dy >= ROWS) return;
+                const next = (y + dy) * COLS + x + dx;
+                if (blocks.has(next)) return;
+                if (!distance.has(next)) {
+                    distance.set(next, distance.get(cell) + 1);
+                    cameFrom.set(next, [{ cell, direction }]);
+                    queue.push(next);
+                } else if (distance.get(next) === distance.get(cell) + 1) {
+                    cameFrom.get(next).push({ cell, direction });
+                }
+            });
+        }
+
+        let exit = null;
+        for (const cell of EXITS) {
+            if (cell === pig || !distance.has(cell)) continue;
+            if (exit === null || distance.get(cell) < distance.get(exit)) exit = cell;
+        }
+        if (exit === null) return null;
+
+        // Walk back from the exit. Where routes tie, the game takes the first
+        // way in that changes direction.
+        const path = [];
+        let cell = exit;
+        let lastDirection = null;
+        while (cell !== pig) {
+            path.unshift(cell);
+            const ways = cameFrom.get(cell);
+            const way = ways.find(w => w.direction !== lastDirection) ?? ways.at(-1);
+            cell = way.cell;
+            lastDirection = way.direction;
+        }
+        return path;
     }
 
     // ------------------------------------------------------------- the run
@@ -114,6 +238,103 @@
     function storeRun() {
         sessionStorage.setItem(RUN_KEY, JSON.stringify(run));
     }
+
+    // ------------------------------------------------------------ training
+
+    let training = sessionStorage.getItem(TRAINING_KEY) === '1';
+    let confirmEndRun = 0;      // time until which a second click ends the run
+    let pointer = null;         // last mouse position, for trying out a block
+    let plan = null;            // the pig's plan for this frame
+    let drawn = 'null';         // the plan on screen, to skip needless redraws
+
+    function toggleTraining() {
+        if (!training && run.phase === 'running' && performance.now() > confirmEndRun) {
+            confirmEndRun = performance.now() + 3000;
+            return;
+        }
+        confirmEndRun = 0;
+        training = !training;
+        if (training) {
+            sessionStorage.setItem(TRAINING_KEY, '1');
+            if (run.phase === 'running') {
+                sessionStorage.removeItem(RUN_KEY);
+                run = { phase: 'stale' };
+            }
+        } else {
+            sessionStorage.removeItem(TRAINING_KEY);
+            run = loadRun();
+        }
+        ui.train.setAttribute('aria-pressed', training);
+    }
+
+    // Centre of a cell in the game's own 320 x 480 coordinates.
+    function cellCentre(cell) {
+        const y = Math.floor(cell / COLS);
+        return [50 + 50 * (cell % COLS) + 25 * (y % 2), 50 + 38 * y];
+    }
+
+    function cellUnderPointer() {
+        if (!pointer) return null;
+        const board = ui.training.getBoundingClientRect();
+        const scale = board.width / 320;
+        const y = Math.round(((pointer.y - board.top) / scale - 50) / 38);
+        const x = Math.round(((pointer.x - board.left) / scale - 50 - 25 * Math.abs(y % 2)) / 50);
+        return x >= 0 && x < COLS && y >= 0 && y < ROWS ? y * COLS + x : null;
+    }
+
+    // The pig moves after your block lands, so its next move depends on that
+    // block. Over a free cell this answers "what if I block here?".
+    function makePlan() {
+        if (!training || !game || game.layout() !== 'FieldLayout' || game.popupOpen()) return null;
+        const board = game.board();
+        if (!board) return null;
+        const { pig, blocks } = board;
+        if (EXITS.includes(pig)) return { escaped: true, tryBlock: null, path: null };
+        let tryBlock = cellUnderPointer();
+        if (tryBlock === pig || blocks.has(tryBlock)) tryBlock = null;
+        const path = planEscape(pig, tryBlock === null ? blocks : new Set(blocks).add(tryBlock));
+        return { pig, tryBlock, path };
+    }
+
+    function hexagon(cell, className) {
+        const [x, y] = cellCentre(cell);
+        const corners = [[0, -25], [25, -12.5], [25, 12.5], [0, 25], [-25, 12.5], [-25, -12.5]];
+        return `<polygon class="${className}" points="${corners.map(([dx, dy]) => `${x + dx},${y + dy}`).join(' ')}"/>`;
+    }
+
+    function drawPlan() {
+        plan = makePlan();
+        if (JSON.stringify(plan) === drawn) return;
+        drawn = JSON.stringify(plan);
+
+        let drawing = '';
+        if (plan && plan.tryBlock !== null) {
+            drawing += hexagon(plan.tryBlock, plan.path ? 'btp-try' : 'btp-try btp-traps');
+        }
+        if (plan?.path) {
+            const points = [plan.pig, ...plan.path].map(cellCentre);
+            const line = points.map(p => p.join(',')).join(' ');
+            const [nextX, nextY] = points[1];
+            drawing += `<polyline class="btp-path-edge" points="${line}"/><polyline class="btp-path" points="${line}"/>`
+                + points.slice(2).map(([x, y]) => `<circle class="btp-step" cx="${x}" cy="${y}" r="5"/>`).join('')
+                + hexagon(plan.path[0], 'btp-next')
+                + `<text class="btp-next-label" x="${nextX}" y="${nextY}">NEXT</text>`;
+        }
+        ui.training.innerHTML = drawing;
+    }
+
+    function trainingStatus() {
+        if (game.layout() !== 'FieldLayout') return 'Runs are not timed';
+        if (!plan) return game.board() ? 'Runs are not timed' : "Can't read the board";
+        if (plan.escaped) return 'The pig got out';
+        if (!plan.path) return plan.tryBlock === null ? 'The pig is trapped' : 'This block traps the pig';
+        const wait = game.blocksUntilPigMoves();
+        if (wait > 1) return `Pig moves after ${wait} more blocks`;
+        const steps = plan.path.length;
+        return `${steps} ${steps === 1 ? 'move' : 'moves'} from the edge`;
+    }
+
+    // ------------------------------------------------------- run, continued
 
     function updateRun(save) {
         if (run.phase === 'ready' && game.layout() === 'FieldLayout') {
@@ -153,15 +374,26 @@
                         <span class="btp-value"></span>
                     </div>`).join('')}
             </div>
+            <button type="button" class="btp-train" aria-pressed="${training}"></button>
             <button type="button" class="btp-reset">Reset run</button>`;
-        document.body.appendChild(root);
+
+        const board = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        board.id = 'btp-training';
+        board.setAttribute('viewBox', '0 0 320 480');
+        document.body.append(board, root);
 
         ui.root = root;
         ui.time = root.querySelector('.btp-time');
         ui.status = root.querySelector('.btp-status');
         ui.tiles = [...root.querySelectorAll('.btp-tile')];
         ui.values = [...root.querySelectorAll('.btp-value')];
+        ui.train = root.querySelector('.btp-train');
+        ui.training = board;
+        ui.train.addEventListener('click', toggleTraining);
         root.querySelector('.btp-reset').addEventListener('click', requestReset);
+        document.addEventListener('pointermove', e => {
+            pointer = root.contains(e.target) ? null : { x: e.clientX, y: e.clientY };
+        }, { passive: true });
     }
 
     function setText(element, text) {
@@ -181,6 +413,7 @@
 
     function statusText(allEarned) {
         if (!game) return gaveUp() ? "Can't read the game, timer is off" : 'Loading game';
+        if (training) return trainingStatus();
         switch (run.phase) {
             case 'ready': return 'Starts when round 1 begins';
             case 'stale': return 'Old progress found, reset to start';
@@ -209,9 +442,13 @@
         };
 
         const elapsed = run.start === undefined ? 0 : (run.end ?? now()) - run.start;
-        setText(ui.time, formatTime(elapsed));
+        setText(ui.time, training ? 'Training' : formatTime(elapsed));
         setText(ui.status, statusText(allEarned));
-        ui.root.dataset.phase = run.phase === 'running' && allEarned ? 'stop-now' : run.phase;
+        ui.root.dataset.phase = training ? 'training'
+            : run.phase === 'running' && allEarned ? 'stop-now' : run.phase;
+
+        const askFirst = !training && run.phase === 'running' && performance.now() < confirmEndRun;
+        setText(ui.train, askFirst ? 'Click again to end run' : `Training: ${training ? 'on' : 'off'}`);
 
         ACHIEVEMENTS.forEach((a, i) => {
             ui.tiles[i].classList.toggle('btp-earned', save.earned[i]);
@@ -227,7 +464,8 @@
         requestAnimationFrame(tick);
         game ??= connectToGame();
         const save = readSave();
-        if (game) updateRun(save);
+        if (game && !training) updateRun(save);
+        drawPlan();
         render(save);
     }
 

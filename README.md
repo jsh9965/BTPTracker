@@ -1,5 +1,5 @@
 # BTPTracker
-A browser extension for speedrunning [Block The Pig](https://www.mathplayground.com/mobile_block_the_pig/). It times the run, tracks the eight achievements, and resets the game in one click.
+A browser extension for speedrunning [Block The Pig](https://www.mathplayground.com/mobile_block_the_pig/). It times the run, tracks the eight achievements, resets the game in one click, and has a training mode that shows where the pig is going.
 
 ## Timing
 
@@ -11,6 +11,17 @@ A browser extension for speedrunning [Block The Pig](https://www.mathplayground.
 ## Tiles
 
 Rounds shows rounds cleared since the last game over. Pigs shows the total caught. Chase and Build show how many times the pig has moved this round.
+
+## Training mode
+
+Press the Training button to turn it on or off. While it is on:
+
+- The yellow line is the pig's planned way out, and NEXT marks its next move.
+- The pig moves after your block lands, so point at a free cell to see what it would do if you blocked there. A green cell means that block traps it.
+
+The starting blocks are random, but the pig is not: the same board always gives the same move.
+
+**Runs are never timed in training mode.** If you turn it on during a run, the button asks you to click again, and then that run is over. To start a timed run afterwards, turn it off and press Reset run. A new tab starts with it off.
 
 ## Reset run
 
@@ -44,6 +55,10 @@ There is no build step and there are no dependencies. The extension asks for no 
 | Achievement menu open | `ShowAchievements` in `MenuEvents` |
 | Rounds cleared | `LevelId` in `FieldEvents`, back to 0 when the pig escapes |
 | Pig moves this round | `StepCount` in `FieldEvents` |
+| Blocks left before the pig moves | `UserStoneCount` in `FieldEvents` (training only) |
+| Where the pig and blocks are | the object labelled `BOARD` (training only) |
 | Achievements, pigs caught, top round | `btp_*` keys in `localStorage` |
+
+`planEscape` repeats the game's own logic: after each block the pig finds the shortest route to every edge cell, heads for the closest, and takes one step. Ties go to the first edge cell checked (top row, bottom row, left side, right side), and between equal routes to that cell, to the one that changes direction. The order of those lists matters.
 
 If the game is ever rebuilt and these cannot be found, the panel says "Can't read the game, timer is off" instead of showing a wrong time.
