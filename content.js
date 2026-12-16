@@ -76,13 +76,21 @@
 
     const isObject = v => v !== null && typeof v === 'object';
 
+    // Finds where the runtime keeps the current screen. While the game switches
+    // screens, a second slot briefly holds the upcoming one and is empty the rest
+    // of the time. Picking that one by mistake would leave us blind, so only
+    // accept a slot when it is the only one filled.
+    function findLayoutKey(runtime) {
+        const keys = Object.keys(runtime).filter(k => isObject(runtime[k]) && LAYOUTS.includes(runtime[k].name));
+        return keys.length === 1 ? keys[0] : null;
+    }
+
     function connectToGame() {
         const runtime = window.cr_getC2Runtime?.();
         if (!runtime) return null;
 
         const sheets = Object.values(runtime).find(v => isObject(v) && v.FieldEvents && v.MenuEvents);
-        const layoutKey = Object.keys(runtime).find(k => isObject(runtime[k]) && LAYOUTS.includes(runtime[k].name));
-        if (!sheets || !layoutKey) return null;
+        if (!sheets || !findLayoutKey(runtime)) return null;
 
         const findVariable = (sheet, name) => Object.values(sheet)
             .filter(Array.isArray).flat()
@@ -95,14 +103,20 @@
         // Only training mode uses this one, so the timer works without it.
         const blocksLeft = findVariable(sheets.FieldEvents, 'UserStoneCount');
 
+        let layoutKey = findLayoutKey(runtime);
+        const currentLayout = () => {
+            if (!isObject(runtime[layoutKey])) layoutKey = findLayoutKey(runtime) ?? layoutKey;
+            return runtime[layoutKey];
+        };
+
         return {
-            layout: () => runtime[layoutKey]?.name,
+            layout: () => currentLayout()?.name,
             roundsCleared: () => level.data,        // resets to 0 when the pig escapes
             pigMoves: () => moves.data,             // resets to 0 each round
             achievementMenuOpen: () => menuOpen.data === 1,
 
             blocksUntilPigMoves: () => Math.max(blocksLeft?.data ?? 1, 1),
-            popupOpen: () => Object.values(runtime[layoutKey]).filter(Array.isArray).flat()
+            popupOpen: () => Object.values(currentLayout() ?? {}).filter(Array.isArray).flat()
                 .some(v => isObject(v) && POPUPS.includes(v.name) && v.visible),
             board: () => readBoard(runtime),
         };
@@ -115,6 +129,7 @@
     // The game's board object labels itself 'BOARD' and holds a 5 x 11 array.
     // Each cell has its tile at level 0, and the pig or a block at level 1.
     let boardPath = null;
+    let pigType = null;
 
     function findBoard(runtime) {
         const isCells = v => Array.isArray(v) && v.length === COLS
@@ -135,23 +150,22 @@
         const cells = boardPath?.type[boardPath.listKey][0]?.[boardPath.cellsKey];
         if (!cells) return null;
 
-        // The pig is created before any block, so it has the lowest id.
-        const blocks = new Set();
-        let pig = null;
-        let lowestId = Infinity;
+        const pieces = new Map();                // id -> cell
         for (let y = 0; y < ROWS; y++) {
             for (let x = 0; x < COLS; x++) {
                 const id = cells[x]?.[y]?.[1];
-                if (id === undefined || id === null) continue;
-                blocks.add(y * COLS + x);
-                if (id < lowestId) {
-                    lowestId = id;
-                    pig = y * COLS + x;
-                }
+                if (id !== undefined && id !== null) pieces.set(id, y * COLS + x);
             }
         }
-        blocks.delete(pig);
-        return pig === null ? null : { pig, blocks };
+
+        // Blocks all share a type. The pig is the only piece of its own.
+        const { listKey } = boardPath;
+        pigType ??= Object.values(runtime.types)
+            .find(t => Array.isArray(t[listKey]) && t[listKey].length === 1 && pieces.has(t[listKey][0].uid));
+        if (!pigType) return null;
+
+        const pig = pieces.get(pigType[listKey][0]?.uid) ?? null;      // null once it has run off
+        return { pig, blocks: new Set([...pieces.values()].filter(cell => cell !== pig)) };
     }
 
     // ------------------------------------------------- how the pig chooses
@@ -267,6 +281,9 @@
         ui.train.setAttribute('aria-pressed', training);
     }
 
+    // The tutorial uses the same board and the same pig.
+    const onBoard = () => ['FieldLayout', 'TutorialLayout'].includes(game.layout());
+
     // Centre of a cell in the game's own 320 x 480 coordinates.
     function cellCentre(cell) {
         const y = Math.floor(cell / COLS);
@@ -285,11 +302,11 @@
     // The pig moves after your block lands, so its next move depends on that
     // block. Over a free cell this answers "what if I block here?".
     function makePlan() {
-        if (!training || !game || game.layout() !== 'FieldLayout' || game.popupOpen()) return null;
+        if (!training || !game || !onBoard() || game.popupOpen()) return null;
         const board = game.board();
         if (!board) return null;
         const { pig, blocks } = board;
-        if (EXITS.includes(pig)) return { escaped: true, tryBlock: null, path: null };
+        if (pig === null || EXITS.includes(pig)) return { escaped: true, tryBlock: null, path: null };
         let tryBlock = cellUnderPointer();
         if (tryBlock === pig || blocks.has(tryBlock)) tryBlock = null;
         const path = planEscape(pig, tryBlock === null ? blocks : new Set(blocks).add(tryBlock));
@@ -324,8 +341,8 @@
     }
 
     function trainingStatus() {
-        if (game.layout() !== 'FieldLayout') return 'Runs are not timed';
-        if (!plan) return game.board() ? 'Runs are not timed' : "Can't read the board";
+        if (!onBoard() || game.popupOpen()) return 'Runs are not timed';
+        if (!plan) return "Can't read the board";
         if (plan.escaped) return 'The pig got out';
         if (!plan.path) return plan.tryBlock === null ? 'The pig is trapped' : 'This block traps the pig';
         const wait = game.blocksUntilPigMoves();

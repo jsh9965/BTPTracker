@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Block The Pig Tracker",
-  "version": "2.1",
+  "version": "2.1.1",
   "description": "Run timer, achievement tracker, quick reset and training mode for Block The Pig speedruns.",
   "minimum_chrome_version": "111",
   "content_scripts": [
