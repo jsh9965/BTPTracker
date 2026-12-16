@@ -62,3 +62,6 @@ There is no build step, and there are no dependencies. The extension asks for no
 `planEscape` repeats the game's own logic: after each block the pig finds the shortest route to every edge cell, heads for the closest, and takes one step. Ties go to the first edge cell checked (top row, bottom row, left side, right side), and between equal routes to that cell, to the one that changes direction.
 
 If the game is ever rebuilt and these cannot be found, the panel says "Can't read the game, timer is off" instead of showing a wrong time.
+
+## Credit
+To Arlo for the initial build and idea this was forked from
