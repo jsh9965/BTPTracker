@@ -1,15 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Block The Pig Tracker",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Run timer, achievement tracker, quick reset and training mode for Block The Pig speedruns.",
   "minimum_chrome_version": "111",
   "content_scripts": [
     {
       "matches": [
         "https://www.mathplayground.com/mobile_block_the_pig/",
-        "https://www.mathplayground.com/mobile_block_the_pig/?*"
+        "https://www.mathplayground.com/mobile_block_the_pig/?*",
+        "https://www.mathplayground.com/mobile_block_the_pig/index*"
       ],
+      "all_frames": true,
       "js": ["content.js"],
       "css": ["styles.css"],
       "run_at": "document_start",

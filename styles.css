@@ -122,6 +122,10 @@
     background: #e98a00;
 }
 
+#btp-tracker .btp-open {
+    display: none;
+}
+
 #btp-tracker[data-phase="stop-now"] .btp-status {
     color: #ffd166;
 }
@@ -197,6 +201,30 @@
     fill: rgba(164, 255, 143, 0.65);
     stroke: #0d4a00;
     stroke-dasharray: none;
+}
+
+/* Inside a page that leaves no room beside the board: just a link, placed
+   between the game's back and sound buttons. */
+@media (max-aspect-ratio: 1/1) {
+    #btp-tracker.btp-framed {
+        top: 4px;
+        right: 50%;
+        width: 150px;
+        transform: translateX(50%);
+        border-width: 2px;
+    }
+
+    #btp-tracker.btp-framed > * {
+        display: none;
+    }
+
+    #btp-tracker.btp-framed > .btp-open {
+        display: block;
+        padding: 5px;
+        color: #ffffff;
+        text-decoration: underline;
+        pointer-events: auto;
+    }
 }
 
 /* Narrow windows: two columns and a smaller clock. */

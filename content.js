@@ -18,6 +18,7 @@
     const RUN_KEY = 'btptracker_run';        // the current run, so a refresh does not lose it
     const RESET_KEY = 'btptracker_reset';    // set by Reset, acted on at the next page load
     const TRAINING_KEY = 'btptracker_training';    // per tab, so a new tab starts with it off
+    const GAME_URL = 'https://www.mathplayground.com/mobile_block_the_pig/';
 
     // Same order as the in-game menu. `progress` returns [current, target].
     // Chase and Build both count pig moves in the current round. The menu says
@@ -380,6 +381,9 @@
     function buildOverlay() {
         const root = document.createElement('div');
         root.id = 'btp-tracker';
+        // Math Playground also shows the game inside other pages. One of them has
+        // no space beside the board, so styles.css shows only the link there.
+        root.classList.toggle('btp-framed', window !== window.top);
         root.innerHTML = `
             <div class="btp-time"></div>
             <div class="btp-status"></div>
@@ -392,7 +396,8 @@
                     </div>`).join('')}
             </div>
             <button type="button" class="btp-train" aria-pressed="${training}"></button>
-            <button type="button" class="btp-reset">Reset run</button>`;
+            <button type="button" class="btp-reset">Reset run</button>
+            <a class="btp-open" href="${GAME_URL}" target="_top">Open with tracker</a>`;
 
         const board = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         board.id = 'btp-training';
