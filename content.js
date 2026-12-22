@@ -10,6 +10,9 @@
 // the menu being open is only visible in the game's memory, never in
 // localStorage. It only ever reads the game. The single thing it changes is the
 // game's save, and only when Reset is pressed.
+//
+// Recording is off unless turned on in settings. It copies the game's canvas and
+// sound inside the page, so it needs no permission.
 
 (() => {
     'use strict';
@@ -18,6 +21,9 @@
     const RUN_KEY = 'btptracker_run';        // the current run, so a refresh does not lose it
     const RESET_KEY = 'btptracker_reset';    // set by Reset, acted on at the next page load
     const TRAINING_KEY = 'btptracker_training';    // per tab, so a new tab starts with it off
+    const RECORD_KEY = 'btptracker_record';        // these three are kept between tabs and resets
+    const BEST_ONLY_KEY = 'btptracker_best_only';
+    const BEST_KEY = 'btptracker_best';            // in milliseconds
     const GAME_URL = 'https://www.mathplayground.com/mobile_block_the_pig/';
 
     // Same order as the in-game menu. `progress` returns [current, target].
@@ -37,7 +43,8 @@
 
     // ---------------------------------------------------------------- reset
 
-    function requestReset() {
+    async function requestReset() {
+        await finishSaving();
         // The save is wiped on the next load, before the game's scripts run, so
         // the game cannot write anything back in between.
         sessionStorage.setItem(RESET_KEY, '1');
@@ -271,6 +278,8 @@
         training = !training;
         if (training) {
             sessionStorage.setItem(TRAINING_KEY, '1');
+            if (run.phase === 'finished') finishSaving();
+            else discardRecording();
             if (run.phase === 'running') {
                 sessionStorage.removeItem(RUN_KEY);
                 run = { phase: 'stale' };
@@ -358,6 +367,7 @@
         if (run.phase === 'ready' && game.layout() === 'FieldLayout') {
             run = { phase: 'running', start: now(), end: null, splits: {} };
             storeRun();
+            if (settings.record && !recording) startRecording();
         }
         if (run.phase !== 'running') return;
 
@@ -370,8 +380,225 @@
         if (!save.earned.includes(false) && game.layout() === 'MenuLayout' && game.achievementMenuOpen()) {
             run.phase = 'finished';
             run.end = now();
+            run.previousBest = loadBest();
+            run.filmed = recording !== null;
+            if (isNewBest()) localStorage.setItem(BEST_KEY, run.end - run.start);
             storeRun();
+            if (recording) finishRecording(!settings.bestOnly || isNewBest());
         }
+    }
+
+    function loadBest() {
+        return Number(localStorage.getItem(BEST_KEY)) || null;
+    }
+
+    const isNewBest = () => !run.previousBest || run.end - run.start < run.previousBest;
+
+    // ----------------------------------------------------------- recording
+
+    // The video is the game's canvas with the panel drawn beside it. It starts
+    // on the way into round 1 and ends just after the clock stops.
+    // Until then it only exists in this page, so a reset, a refresh or closing
+    // the tab throws it away.
+
+    const settings = {
+        record: localStorage.getItem(RECORD_KEY) === '1',
+        bestOnly: localStorage.getItem(BEST_ONLY_KEY) === '1',
+    };
+
+    const FPS = 30;
+    const GAME_WIDTH = 480;
+    const PANEL_WIDTH = 320;
+    const FILM_HEIGHT = 720;
+    const VIDEO_TYPES = [
+        'video/mp4;codecs=avc1.4D401F,mp4a.40.2',
+        'video/mp4',
+        'video/webm;codecs=vp9,opus',
+        'video/webm',
+    ];
+    const POINTER = new Path2D('M0 0V20L5 15.5L8.5 23L12 21.5L8.5 14H15Z');
+
+    let recording = null;       // the video being filmed
+    let saving = null;          // promise, from the end of a run until its video is done
+    let video = null;           // the finished video
+
+    const newCanvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+    const film = newCanvas(GAME_WIDTH + PANEL_WIDTH, FILM_HEIGHT);
+    const pen = film.getContext('2d', { alpha: false });
+    const picture = newCanvas(GAME_WIDTH, FILM_HEIGHT);     // the game as it last looked
+    const picturePen = picture.getContext('2d', { alpha: false });
+    let tilesFilmed = '';       // the tiles on film, to skip needless redraws
+
+    // The game sends its sound straight to the speakers, so listen in from there.
+    let sound = null;
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (target, ...rest) {
+        const result = connect.call(this, target, ...rest);
+        if (target instanceof AudioDestinationNode && target.context instanceof AudioContext) {
+            sound ??= target.context.createMediaStreamDestination();
+            if (sound.context === target.context) connect.call(this, sound);
+        }
+        return result;
+    };
+
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+    async function startRecording() {
+        discardRecording();
+        const mine = recording = { since: performance.now(), lastFrame: 0, chunks: [] };
+
+        // Browsers keep sound off until the first click, which may be this one.
+        // A sound track that never plays would hold up the video, so leave it out.
+        if (sound?.context.state === 'suspended') await Promise.race([sound.context.resume(), wait(500)]);
+        if (recording !== mine) return;
+
+        try {
+            mine.stream = film.captureStream();
+            if (sound?.context.state === 'running') mine.stream.addTrack(sound.stream.getAudioTracks()[0]);
+            mine.recorder = new MediaRecorder(mine.stream, {
+                mimeType: VIDEO_TYPES.find(type => MediaRecorder.isTypeSupported(type)),
+                videoBitsPerSecond: 1000000,     // about 10 MB per minute
+            });
+            mine.recorder.ondataavailable = e => mine.chunks.push(e.data);
+            mine.recorder.onerror = () => { if (recording === mine) discardRecording(); };
+            tilesFilmed = '';
+            watchGame(mine);
+            mine.recorder.start(1000);
+        } catch (error) {
+            console.warn('BTPTracker could not record:', error);
+            discardRecording();
+        }
+    }
+
+    function discardRecording() {
+        const old = recording;
+        recording = null;
+        if (old?.recorder && old.recorder.state !== 'inactive') old.recorder.stop();
+        old?.stream?.getVideoTracks()[0].stop();
+        old?.stopWatching?.();
+    }
+
+    // Films a few more seconds, so the video shows the final time.
+    function finishRecording(save) {
+        const { recorder, chunks } = recording;
+        if (!recorder) return discardRecording();
+        const time = formatTime(run.end - run.start).replaceAll(':', 'm').replace(/^(\d+)m(\d+)m/, '$1h$2m');
+        const date = new Date(run.end).toLocaleDateString('sv');        // 2026-12-31
+        const extension = recorder.mimeType.includes('mp4') ? 'mp4' : 'webm';
+        const name = `Block the Pig ${time}s ${date}.${extension}`;
+        saving = new Promise(resolve => {
+            recorder.onstop = () => {
+                discardRecording();
+                video = { url: URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType })), name, saved: false };
+                if (save) saveVideo();
+                resolve();
+            };
+        });
+        setTimeout(finishSaving, 3000);
+    }
+
+    // Ends those last seconds early if they are still running. Reset waits for
+    // this, so resetting right after a run does not lose its video.
+    function finishSaving() {
+        if (!saving) return;
+        if (recording?.recorder.state === 'recording') recording.recorder.stop();
+        return Promise.race([saving, wait(5000)]);
+    }
+
+    function saveVideo() {
+        const link = document.createElement('a');
+        link.href = video.url;
+        link.download = video.name;
+        link.click();
+        video.saved = true;
+    }
+
+    // The game's canvas reads as black once it has been shown on screen, and the
+    // game only draws again when something moves. So copy it every time it draws,
+    // as soon as it is done and before the browser shows it.
+    function watchGame(mine) {
+        const canvas = document.getElementById('c2canvas');
+        mine.copyGame = () => {
+            picturePen.drawImage(canvas, 0, 0, GAME_WIDTH, FILM_HEIGHT);
+            mine.hasPicture = true;
+        };
+        const gl = canvas.getContext('webgl') ?? canvas.getContext('webgl2');
+        if (!gl) return;        // without WebGL the canvas can be read at any time
+
+        const { drawElements } = gl;
+        let copying = false;
+        gl.drawElements = (...args) => {
+            if (!copying) {
+                copying = true;
+                queueMicrotask(() => {
+                    copying = false;
+                    mine.copyGame();
+                });
+            }
+            return drawElements.apply(gl, args);
+        };
+        mine.stopWatching = () => delete gl.drawElements;
+    }
+
+    function filmFrame() {
+        const time = performance.now();
+        if (!recording?.recorder || time - recording.lastFrame < 1000 / FPS - 5) return;
+        if (!recording.stopWatching) recording.copyGame();
+        if (!recording.hasPicture) return;
+        recording.lastFrame = time;
+        filmGame();
+        filmPanel();
+    }
+
+    function filmGame() {
+        pen.drawImage(picture, 0, 0);
+        if (!pointer) return;
+        // The mouse pointer is not part of the canvas either.
+        const box = document.getElementById('c2canvas').getBoundingClientRect();
+        pen.save();
+        pen.beginPath();
+        pen.rect(0, 0, GAME_WIDTH, FILM_HEIGHT);
+        pen.clip();
+        pen.translate((pointer.x - box.left) / box.width * GAME_WIDTH, (pointer.y - box.top) / box.height * FILM_HEIGHT);
+        pen.lineWidth = 3;
+        pen.strokeStyle = '#000000';
+        pen.stroke(POINTER);
+        pen.fillStyle = '#ffffff';
+        pen.fill(POINTER);
+        pen.restore();
+    }
+
+    function filmPanel() {
+        const middle = GAME_WIDTH + PANEL_WIDTH / 2;
+        const write = (text, x, y, size, color, weight = 600) => {
+            pen.font = `${weight} ${size}px 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`;
+            pen.fillStyle = color;
+            pen.fillText(text, x, y);
+        };
+
+        pen.textAlign = 'center';
+        pen.fillStyle = '#2f64ad';
+        pen.fillRect(GAME_WIDTH, 0, PANEL_WIDTH, 130);
+        write(ui.time.textContent, middle, 72, 54, run.phase === 'finished' ? '#a4ff8f' : '#ffffff');
+        write(ui.status.textContent, middle, 108, 17, '#ffffff');
+
+        const icons = ui.tiles.map(tile => tile.querySelector('img'));
+        const tiles = ui.values.map((value, i) =>
+            [value.textContent, ui.tiles[i].classList.contains('btp-earned'), icons[i].naturalWidth > 0]);
+        if (JSON.stringify(tiles) === tilesFilmed) return;
+        tilesFilmed = JSON.stringify(tiles);
+
+        pen.fillStyle = '#1b4485';
+        pen.fillRect(GAME_WIDTH, 130, PANEL_WIDTH, FILM_HEIGHT - 130);
+        tiles.forEach(([text, earned, loaded], i) => {
+            const x = GAME_WIDTH + PANEL_WIDTH / 4 * (i % 2 ? 3 : 1);
+            const y = 146 + 144 * Math.floor(i / 2);
+            pen.filter = earned ? 'none' : 'grayscale(1) opacity(0.45)';
+            if (loaded) pen.drawImage(icons[i], x - 38, y, 76, 76);
+            pen.filter = 'none';
+            write(ACHIEVEMENTS[i].name, x, y + 95, 15, '#d5e3f7');
+            write(text, x, y + 118, 20, earned ? '#a4ff8f' : '#ffffff');
+        });
     }
 
     // ------------------------------------------------------------- overlay
@@ -385,18 +612,34 @@
         // no space beside the board, so styles.css shows only the link there.
         root.classList.toggle('btp-framed', window !== window.top);
         root.innerHTML = `
+            <div class="btp-rec"></div>
             <div class="btp-time"></div>
             <div class="btp-status"></div>
-            <div class="btp-grid">
-                ${ACHIEVEMENTS.map(a => `
-                    <div class="btp-tile">
-                        <img src="images/ach_${a.id}-sheet0.png" alt="">
-                        <span class="btp-name">${a.name}</span>
-                        <span class="btp-value"></span>
-                    </div>`).join('')}
+            <div class="btp-body">
+                <div class="btp-grid">
+                    ${ACHIEVEMENTS.map(a => `
+                        <div class="btp-tile">
+                            <img src="images/ach_${a.id}-sheet0.png" alt="">
+                            <span class="btp-name">${a.name}</span>
+                            <span class="btp-value"></span>
+                        </div>`).join('')}
+                </div>
+                <div class="btp-settings">
+                    <label><input type="checkbox" class="btp-record">Record runs</label>
+                    <p>Saves a video when you finish. Discarded if you reset, refresh, train or close the tab.</p>
+                    <label><input type="checkbox" class="btp-best-only">Only save new best times</label>
+                    <p class="btp-best"></p>
+                    <button type="button" class="btp-clear"></button>
+                </div>
             </div>
-            <button type="button" class="btp-train" aria-pressed="${training}"></button>
+            <div class="btp-row">
+                <button type="button" class="btp-train" aria-pressed="${training}"></button>
+                <button type="button" class="btp-gear" aria-label="Settings" aria-pressed="false">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5"/><circle class="btp-teeth" cx="12" cy="12" r="9"/></svg>
+                </button>
+            </div>
             <button type="button" class="btp-reset">Reset run</button>
+            <button type="button" class="btp-video" hidden></button>
             <a class="btp-open" href="${GAME_URL}" target="_top">Open with tracker</a>`;
 
         const board = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -411,11 +654,49 @@
         ui.values = [...root.querySelectorAll('.btp-value')];
         ui.train = root.querySelector('.btp-train');
         ui.training = board;
+        ui.rec = root.querySelector('.btp-rec');
+        ui.video = root.querySelector('.btp-video');
+        ui.record = root.querySelector('.btp-record');
+        ui.bestOnly = root.querySelector('.btp-best-only');
+        ui.best = root.querySelector('.btp-best');
+        ui.clear = root.querySelector('.btp-clear');
         ui.train.addEventListener('click', toggleTraining);
+        ui.video.addEventListener('click', saveVideo);
+        ui.record.checked = settings.record;
+        ui.bestOnly.checked = settings.bestOnly;
+        ui.record.addEventListener('change', changeSettings);
+        ui.bestOnly.addEventListener('change', changeSettings);
+        ui.clear.addEventListener('click', clearBest);
+        const gear = root.querySelector('.btp-gear');
+        gear.addEventListener('click', () => {
+            gear.setAttribute('aria-pressed', root.classList.toggle('btp-show-settings'));
+        });
         root.querySelector('.btp-reset').addEventListener('click', requestReset);
         document.addEventListener('pointermove', e => {
             pointer = root.contains(e.target) ? null : { x: e.clientX, y: e.clientY };
         }, { passive: true });
+        // Start filming on the way into round 1, so the video shows the start.
+        // After a long wait in the menu, the next click starts the video over.
+        document.addEventListener('pointerdown', e => {
+            if (!settings.record || training || !game || run.phase !== 'ready' || root.contains(e.target)) return;
+            if (!recording || performance.now() - recording.since > 20000) startRecording();
+        }, { capture: true, passive: true });
+    }
+
+    function changeSettings() {
+        settings.record = ui.record.checked;
+        settings.bestOnly = ui.bestOnly.checked;
+        localStorage.setItem(RECORD_KEY, settings.record ? '1' : '0');
+        localStorage.setItem(BEST_ONLY_KEY, settings.bestOnly ? '1' : '0');
+        if (!settings.record && run.phase !== 'finished') discardRecording();
+    }
+
+    let confirmClear = 0;       // time until which a second click clears the best time
+
+    function clearBest() {
+        const confirmed = performance.now() < confirmClear;
+        confirmClear = confirmed ? 0 : performance.now() + 3000;
+        if (confirmed) localStorage.removeItem(BEST_KEY);
     }
 
     function setText(element, text) {
@@ -439,7 +720,9 @@
         switch (run.phase) {
             case 'ready': return 'Starts when round 1 begins';
             case 'stale': return 'Old progress found, reset to start';
-            case 'finished': return 'Final time';
+            case 'finished':
+                if (!run.previousBest) return 'Final time';
+                return isNewBest() ? 'New best time' : `Final time, best is ${formatTime(run.previousBest)}`;
         }
         if (allEarned) return 'Open Achievements to stop the clock';
         return game.layout() === 'FieldLayout' ? `Round ${game.roundsCleared() + 1}` : 'In menu';
@@ -476,6 +759,21 @@
             ui.tiles[i].classList.toggle('btp-earned', save.earned[i]);
             setText(ui.values[i], tileText(a, save.earned[i], progress));
         });
+
+        // Say so when a run is not being filmed although recording is on, for
+        // example after a refresh or when it was turned on during the run.
+        const missed = settings.record && !training && !recording
+            && (run.phase === 'running' || (run.phase === 'finished' && !run.filmed));
+        setText(ui.rec, recording ? 'REC' : missed ? 'NO REC' : '');
+        ui.rec.toggleAttribute('data-on', recording !== null);
+        ui.video.hidden = training || !video;
+        setText(ui.video, video?.saved ? 'Save video again' : 'Save video');
+
+        const best = loadBest();
+        ui.bestOnly.disabled = !settings.record;
+        setText(ui.best, best ? `Best time: ${formatTime(best)}` : 'No best time yet');
+        ui.clear.hidden = !best;
+        setText(ui.clear, performance.now() < confirmClear ? 'Click again to clear' : 'Clear best time');
     }
 
     // ---------------------------------------------------------------- main
@@ -489,6 +787,7 @@
         if (game && !training) updateRun(save);
         drawPlan();
         render(save);
+        filmFrame();
     }
 
     function main() {

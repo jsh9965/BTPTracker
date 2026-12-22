@@ -1,5 +1,5 @@
 # BTPTracker
-A browser extension for speedrunning [Block The Pig](https://www.mathplayground.com/mobile_block_the_pig/). It times the run, tracks the eight achievements, resets the game in one click, and has a training mode that shows where the pig is going.
+A browser extension for speedrunning [Block The Pig](https://www.mathplayground.com/mobile_block_the_pig/). It times the run, tracks the eight achievements, resets the game in one click, can record your runs, and has a training mode that shows where the pig is going.
 
 ## Timing
 
@@ -11,6 +11,16 @@ A browser extension for speedrunning [Block The Pig](https://www.mathplayground.
 ## Tiles
 
 Rounds shows rounds cleared since the last game over. Pigs shows the total caught. Chase and Build show how many times the pig has moved this round.
+
+## Recording
+
+Press the gear and tick Record runs. From your next run on, REC shows while you are being recorded, and the video is saved to your downloads a few seconds after the clock stops. It shows the game, your mouse pointer and the panel, with the game's sound, at about 10 MB per minute.
+
+- Resetting, refreshing, turning on training or closing the tab throws the video away.
+- NO REC means this run will not have a video, for example because you refreshed.
+- Tick Only save new best times to skip slower runs. You can still press Save video before you reset.
+
+Your best time is remembered whether or not you record.
 
 ## Training mode
 
@@ -45,7 +55,7 @@ Needs Firefox 128 or newer. Type `about:debugging#/runtime/this-firefox` into th
 
 ## For developers
 
-There is no build step, and there are no dependencies. The extension asks for no permissions and makes no network requests of its own. The icons are the game's own images.
+There is no build step, and there are no dependencies. The extension asks for no permissions, recording included, and makes no network requests of its own. The icons are the game's own images.
 
 `content.js` runs in the page itself (`"world": "MAIN"`), because whether the achievement menu is open is only visible in the game's memory. It reads these values and never writes to them:
 
@@ -58,6 +68,8 @@ There is no build step, and there are no dependencies. The extension asks for no
 | Blocks left before the pig moves | `UserStoneCount` in `FieldEvents` (training only) |
 | Where the pig and blocks are | the object labelled `BOARD` (training only) |
 | Achievements, pigs caught, top round | `btp_*` keys in `localStorage` |
+
+Recording copies the game's canvas each time the game draws, and listens to the sound it plays. Nothing else on the screen can end up in the video.
 
 `planEscape` repeats the game's own logic: after each block the pig finds the shortest route to every edge cell, heads for the closest, and takes one step. Ties go to the first edge cell checked (top row, bottom row, left side, right side), and between equal routes to that cell, to the one that changes direction.
 

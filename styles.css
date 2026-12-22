@@ -43,7 +43,6 @@
     grid-template-columns: repeat(4, 1fr);
     gap: 8px 4px;
     padding: 8px;
-    background: rgba(0, 0, 0, 0.22);
 }
 
 #btp-tracker .btp-tile {
@@ -91,15 +90,161 @@
     pointer-events: auto;      /* ...except on the buttons */
 }
 
-#btp-tracker .btp-train {
+#btp-tracker [hidden] {
+    display: none;
+}
+
+#btp-tracker .btp-row {
+    display: flex;
+    gap: 6px;
+    margin: 8px;
+}
+
+#btp-tracker .btp-row button {
+    margin: 0;
+}
+
+#btp-tracker .btp-train,
+#btp-tracker .btp-gear,
+#btp-tracker .btp-clear {
     padding: 5px;
     background: transparent;
     border: 2px solid #9dbbe4;
     color: #ffffff;
 }
 
-#btp-tracker .btp-train:hover {
+#btp-tracker .btp-train:hover,
+#btp-tracker .btp-gear:hover,
+#btp-tracker .btp-clear:hover {
     background: rgba(255, 255, 255, 0.14);
+}
+
+#btp-tracker .btp-train {
+    flex: 1;
+}
+
+#btp-tracker .btp-gear {
+    flex: none;
+    width: 34px;
+}
+
+#btp-tracker .btp-gear svg {
+    display: block;
+    width: 18px;
+    margin: auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+}
+
+#btp-tracker .btp-gear .btp-teeth {
+    stroke-dasharray: 3.53;    /* eight teeth */
+}
+
+#btp-tracker .btp-gear[aria-pressed="true"] {
+    background: #ffffff;
+    border-color: #ffffff;
+    color: #1b4485;
+}
+
+/* Settings take the place of the tiles. Both always keep their space, so Reset
+   never moves to where the settings button just was. */
+#btp-tracker .btp-body {
+    display: grid;
+    background: rgba(0, 0, 0, 0.22);
+}
+
+#btp-tracker .btp-body > * {
+    grid-area: 1 / 1;
+}
+
+#btp-tracker .btp-settings {
+    visibility: hidden;
+    padding: 10px;
+    text-align: left;
+}
+
+#btp-tracker.btp-show-settings .btp-settings {
+    visibility: visible;
+}
+
+#btp-tracker.btp-show-settings .btp-grid {
+    visibility: hidden;
+}
+
+#btp-tracker .btp-settings label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+#btp-tracker .btp-settings label:has(:disabled) {
+    opacity: 0.5;
+    cursor: default;
+}
+
+#btp-tracker .btp-settings input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: #ffa11a;
+    cursor: inherit;
+}
+
+#btp-tracker .btp-settings p {
+    margin: 3px 0 10px;
+    font-weight: 400;
+    color: #d5e3f7;
+}
+
+#btp-tracker .btp-settings .btp-best {
+    margin: 10px 0 0;
+    font-weight: 600;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+}
+
+#btp-tracker .btp-settings .btp-clear {
+    width: 100%;
+    margin: 5px 0 0;
+    padding: 3px;
+    font-size: 12px;
+}
+
+#btp-tracker .btp-video {
+    margin-top: 0;
+    padding: 5px;
+    background: #ffffff;
+    border: 2px solid #ffffff;
+    color: #1b4485;
+}
+
+/* Red dot in the corner while a run is being filmed. */
+#btp-tracker .btp-rec {
+    position: absolute;
+    top: 4px;
+    left: 8px;
+    font-size: 9px;
+}
+
+#btp-tracker .btp-rec:not(:empty)::before {
+    content: '';
+    display: inline-block;
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    margin-right: 3px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+}
+
+#btp-tracker .btp-rec[data-on]::before {
+    background: #ff4d4d;
+    border-color: #ff4d4d;
 }
 
 #btp-tracker .btp-train[aria-pressed="true"] {
@@ -230,6 +375,7 @@
 /* Narrow windows: two columns and a smaller clock. */
 @container (max-width: 205px) {
     #btp-tracker .btp-time {
+        padding-top: 14px;     /* clears the REC label */
         font-size: 25px;
     }
 
