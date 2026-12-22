@@ -105,8 +105,7 @@
 }
 
 #btp-tracker .btp-train,
-#btp-tracker .btp-gear,
-#btp-tracker .btp-clear {
+#btp-tracker .btp-gear {
     padding: 5px;
     background: transparent;
     border: 2px solid #9dbbe4;
@@ -114,8 +113,7 @@
 }
 
 #btp-tracker .btp-train:hover,
-#btp-tracker .btp-gear:hover,
-#btp-tracker .btp-clear:hover {
+#btp-tracker .btp-gear:hover {
     background: rgba(255, 255, 255, 0.14);
 }
 
@@ -151,6 +149,7 @@
    never moves to where the settings button just was. */
 #btp-tracker .btp-body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     background: rgba(0, 0, 0, 0.22);
 }
 
@@ -174,8 +173,9 @@
 
 #btp-tracker .btp-settings label {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 7px;
+    gap: 4px 7px;
     font-size: 14px;
     cursor: pointer;
     pointer-events: auto;
@@ -186,8 +186,7 @@
     cursor: default;
 }
 
-#btp-tracker .btp-settings input {
-    flex: none;
+#btp-tracker .btp-settings [type="checkbox"] {
     width: 16px;
     height: 16px;
     margin: 0;
@@ -195,24 +194,33 @@
     cursor: inherit;
 }
 
+#btp-tracker .btp-settings .btp-target {
+    flex: 1 1 80px;
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    padding: 3px 6px;
+    background: #ffffff;
+    border: 0;
+    border-radius: 5px;
+    color: #1b4485;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    user-select: text;
+}
+
 #btp-tracker .btp-settings p {
-    margin: 3px 0 10px;
+    margin: 3px 0 12px;
     font-weight: 400;
     color: #d5e3f7;
 }
 
-#btp-tracker .btp-settings .btp-best {
-    margin: 10px 0 0;
-    font-weight: 600;
-    color: #ffffff;
-    font-variant-numeric: tabular-nums;
+#btp-tracker .btp-settings .btp-hint {
+    margin-bottom: 0;
 }
 
-#btp-tracker .btp-settings .btp-clear {
-    width: 100%;
-    margin: 5px 0 0;
-    padding: 3px;
-    font-size: 12px;
+#btp-tracker .btp-hint[data-unclear] {
+    color: #ffd166;
 }
 
 #btp-tracker .btp-video {

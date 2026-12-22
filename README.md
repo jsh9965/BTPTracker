@@ -14,13 +14,12 @@ Rounds shows rounds cleared since the last game over. Pigs shows the total caugh
 
 ## Recording
 
-Press the gear and tick Record runs. From your next run on, REC shows while you are being recorded, and the video is saved to your downloads a few seconds after the clock stops. It shows the game, your mouse pointer and the panel, with the game's sound, at about 10 MB per minute.
+Press the gear and tick Record runs. From your next run on, REC shows while you are being recorded, and the video is saved to your downloads a few seconds after the clock stops. It looks like the tab, with your mouse pointer and the game's sound, at about 10 MB per minute.
 
-- Resetting, refreshing, turning on training or closing the tab throws the video away.
-- NO REC means this run will not have a video, for example because you refreshed.
-- Tick Only save new best times to skip slower runs. You can still press Save video before you reset.
-
-Your best time is remembered whether or not you record.
+- To keep only good runs, type a time such as 23:45 next to Only save under. After a slower run you can still press Save video before you reset.
+- Refreshing is fine. You still get one video. It holds the last picture while the page loads, so it stays in step with the clock, and the sound comes back with your next click. If your browser cannot record MP4, you get separate files instead.
+- Resetting, turning on training or closing the tab throws the video away.
+- NO REC means this run will not have a video, for example because you turned recording on halfway.
 
 ## Training mode
 
@@ -69,7 +68,7 @@ There is no build step, and there are no dependencies. The extension asks for no
 | Where the pig and blocks are | the object labelled `BOARD` (training only) |
 | Achievements, pigs caught, top round | `btp_*` keys in `localStorage` |
 
-Recording copies the game's canvas each time the game draws, and listens to the sound it plays. Nothing else on the screen can end up in the video.
+Recording copies the game's canvas each time the game draws, draws the panel beside it, and listens to the sound the game plays. Nothing else on the screen can end up in the video. Until a run ends, the video is kept in the browser's own storage for the site (IndexedDB, `btptracker`), so it can carry on after a refresh. What a closed tab leaves there is deleted the next time the game is opened.
 
 `planEscape` repeats the game's own logic: after each block the pig finds the shortest route to every edge cell, heads for the closest, and takes one step. Ties go to the first edge cell checked (top row, bottom row, left side, right side), and between equal routes to that cell, to the one that changes direction.
 
